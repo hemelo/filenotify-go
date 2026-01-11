@@ -20,9 +20,9 @@ type Config struct {
 type EventType string
 
 const (
-	EventCreated  EventType = "CRIADO"
-	EventModified EventType = "MODIFICADO"
-	EventRemoved  EventType = "REMOVIDO"
+	EventCreated  EventType = "CREATED"
+	EventModified EventType = "MODIFIED"
+	EventRemoved  EventType = "REMOVED"
 )
 
 // Event represents a file system event

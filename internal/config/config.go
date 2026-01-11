@@ -12,18 +12,28 @@ type AppConfig struct {
 	Interval   time.Duration
 	JSONOutput bool
 	Debug      bool
+	WebhookURL string
+
+	// S3 Configuration
+	S3Bucket   string
+	S3Region   string
+	S3Endpoint string
 }
 
-// Load loads the configuration from flags and environment variables.
+// Load reads configuration from flags and environment variables.
 // Priority: Flag > Env > Default
 func Load() *AppConfig {
-	// 1. Defaults
 	defaultDir := "."
 	defaultInterval := 500 * time.Millisecond
 	defaultJSON := false
 	defaultDebug := false
+	defaultWebhookURL := ""
 
-	// 2. Check Environment Variables (Values become defaults for flags)
+	defaultS3Bucket := ""
+	defaultS3Region := "us-east-1"
+	defaultS3Endpoint := ""
+
+	// Check Environment Variables (Values become defaults for flags)
 	if envDir := os.Getenv("MONITOR_DIR"); envDir != "" {
 		defaultDir = envDir
 	}
@@ -42,13 +52,32 @@ func Load() *AppConfig {
 		defaultDebug = true
 	}
 
-	// 3. Define Flags (overriding defaults derived from Env)
+	if envWebhook := os.Getenv("WEBHOOK_URL"); envWebhook != "" {
+		defaultWebhookURL = envWebhook
+	}
+
+	if envBucket := os.Getenv("S3_BUCKET"); envBucket != "" {
+		defaultS3Bucket = envBucket
+	}
+
+	if envRegion := os.Getenv("S3_REGION"); envRegion != "" {
+		defaultS3Region = envRegion
+	}
+
+	if envEndpoint := os.Getenv("S3_ENDPOINT"); envEndpoint != "" {
+		defaultS3Endpoint = envEndpoint
+	}
+
 	dirFlag := flag.String("dir", defaultDir, "Directory to monitor")
 	intervalFlag := flag.Duration("interval", defaultInterval, "Polling interval")
 	jsonFlag := flag.Bool("json", defaultJSON, "Output logs in JSON format")
 	debugFlag := flag.Bool("debug", defaultDebug, "Enable debug logs")
+	webhookFlag := flag.String("webhook-url", defaultWebhookURL, "URL to send webhook notifications using HTTP POST")
 
-	// 4. Parse Flags
+	s3BucketFlag := flag.String("s3-bucket", defaultS3Bucket, "S3 Bucket name to upload files")
+	s3RegionFlag := flag.String("s3-region", defaultS3Region, "AWS Region for S3")
+	s3EndpointFlag := flag.String("s3-endpoint", defaultS3Endpoint, "Custom S3 Endpoint (e.g., for MinIO)")
+
 	flag.Parse()
 
 	return &AppConfig{
@@ -56,5 +85,9 @@ func Load() *AppConfig {
 		Interval:   *intervalFlag,
 		JSONOutput: *jsonFlag,
 		Debug:      *debugFlag,
+		WebhookURL: *webhookFlag,
+		S3Bucket:   *s3BucketFlag,
+		S3Region:   *s3RegionFlag,
+		S3Endpoint: *s3EndpointFlag,
 	}
 }

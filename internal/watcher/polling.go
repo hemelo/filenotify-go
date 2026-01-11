@@ -51,13 +51,12 @@ func (p *PollingMonitor) poll(ctx context.Context, events chan<- Event) {
 
 // syncState performs one polling cycle using the Generation-Mark algorithm.
 func (p *PollingMonitor) syncState(fileMap FileMap, currentTick int64, events chan<- Event) {
-	slog.Debug("Iniciando ciclo de polling", slog.Int64("tick", currentTick))
+	slog.Debug("Starting polling cycle", slog.Int64("tick", currentTick))
 
 	// Phase 1: Mark (Scan & Update)
 	err := filepath.WalkDir(p.cfg.Dir, func(path string, d fs.DirEntry, err error) error {
-		// Protection: Access Denied (False Deletion)
 		if err != nil {
-			slog.Warn("Acesso negado", slog.String("path", path), slog.String("error", err.Error()))
+			slog.Warn("Access denied", slog.String("path", path), slog.String("error", err.Error()))
 			// If we can't access it, but we tracked it before, keep it alive so we don't report it as removed.
 			if entry, exists := fileMap[path]; exists {
 				entry.LastSeen = currentTick
@@ -90,11 +89,9 @@ func (p *PollingMonitor) syncState(fileMap FileMap, currentTick int64, events ch
 			isModified := !info.ModTime().Equal(entry.ModTime) || info.Size() != entry.Size
 
 			if isModified {
-				// Update state
 				entry.ModTime = info.ModTime()
 				entry.Size = info.Size()
 
-				// Identify pending operation
 				if entry.PendingOp == "" {
 					entry.PendingOp = EventModified
 				}
@@ -121,7 +118,7 @@ func (p *PollingMonitor) syncState(fileMap FileMap, currentTick int64, events ch
 	})
 
 	if err != nil {
-		slog.Error("Erro no WalkDir", slog.String("error", err.Error()))
+		slog.Error("Error in WalkDir", slog.String("error", err.Error()))
 	}
 
 	// Phase 2: Sweep (Prune Deleted Files)

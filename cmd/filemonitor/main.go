@@ -11,11 +11,12 @@ import (
 	"log/slog"
 
 	"github.com/hemelo/filenotify/internal/config"
+	"github.com/hemelo/filenotify/internal/notifier"
+	"github.com/hemelo/filenotify/internal/uploader"
 	"github.com/hemelo/filenotify/internal/watcher"
 )
 
 func main() {
-	// Load Configuration
 	cfg := config.Load()
 
 	// Logger Setup
@@ -35,50 +36,85 @@ func main() {
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
 
-	// Validate Directory
 	if _, err := os.Stat(cfg.Dir); os.IsNotExist(err) {
-		slog.Error("Diretório não encontrado", slog.String("dir", cfg.Dir))
+		slog.Error("Directory not found", slog.String("dir", cfg.Dir))
 		os.Exit(1)
 	}
 
-	// 1. Setup Signal Handling
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Output Configuration Table
 	const padding = 3
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, padding, ' ', 0)
-	fmt.Fprintln(w, "CONFIGURAÇÃO\tVALOR")
-	fmt.Fprintln(w, "------------\t-----")
-	fmt.Fprintf(w, "Diretório\t%s\n", cfg.Dir)
-	fmt.Fprintf(w, "Intervalo\t%s\n", cfg.Interval)
+	fmt.Fprintln(w, "CONFIGURATION\tVALUE")
+	fmt.Fprintln(w, "-------------\t-----")
+	fmt.Fprintf(w, "Directory\t%s\n", cfg.Dir)
+	fmt.Fprintf(w, "Interval\t%s\n", cfg.Interval)
 	fmt.Fprintf(w, "JSON\t%v\n", cfg.JSONOutput)
 	fmt.Fprintf(w, "Debug\t%v\n", cfg.Debug)
 	fmt.Fprintf(w, "PID\t%d\n", os.Getpid())
 	w.Flush()
-	fmt.Println("\n(Pressione CTRL+C para sair)")
+	fmt.Println("\n(Press CTRL+C to quit)")
 
-	// 2. Configure and Create Monitor
 	monitorCfg := watcher.Config{
 		Dir:      cfg.Dir,
 		Interval: cfg.Interval,
 	}
 
-	// Uses interface type
+	var notify notifier.Notifier
+	if cfg.WebhookURL != "" {
+		slog.Info("Webhook notification enabled", slog.String("url", cfg.WebhookURL))
+		// Buffer size of 100 to allow some burstiness without blocking
+		notify = notifier.NewWebhookNotifier(cfg.WebhookURL, 100)
+		notify.Start(ctx)
+	}
+
+	var s3Uploader *uploader.S3Uploader
+	if cfg.S3Bucket != "" {
+		s3Cfg := uploader.S3Config{
+			Bucket:      cfg.S3Bucket,
+			Region:      cfg.S3Region,
+			Endpoint:    cfg.S3Endpoint,
+			BaseDir:     cfg.Dir,
+			WorkerCount: 5,
+		}
+		var err error
+		s3Uploader, err = uploader.NewS3Uploader(ctx, s3Cfg)
+		if err != nil {
+			slog.Error("Failed to initialize S3 Uploader", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		s3Uploader.Start(ctx)
+		slog.Info("S3 Uploader started",
+			slog.String("bucket", cfg.S3Bucket),
+			slog.String("region", cfg.S3Region),
+			slog.String("endpoint", cfg.S3Endpoint))
+	}
+
 	var monitor watcher.Monitor
 	monitor = watcher.NewPollingMonitor(monitorCfg)
 
-	// 3. Start Monitoring
 	events := monitor.Start(ctx)
 
-	// 4. Consume Events
 	for event := range events {
 		slog.Info("File changed",
 			slog.String("event", string(event.Type)),
 			slog.String("file", event.FilePath),
 			slog.Int64("size", event.Size),
 		)
+
+		if notify != nil {
+			if err := notify.Send(event); err != nil {
+				// Notifier handles its own error logging for full queues.
+			}
+		}
+
+		if s3Uploader != nil {
+			if event.Type == watcher.EventCreated || event.Type == watcher.EventModified {
+				s3Uploader.Enqueue(event.FilePath)
+			}
+		}
 	}
 
-	slog.Info("Encerrando programa de forma graciosa")
+	slog.Info("Gracefully shutting down")
 }
