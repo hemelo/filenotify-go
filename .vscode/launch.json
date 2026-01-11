@@ -1,0 +1,47 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug TUI",
+            "type": "go",
+            "request": "launch",
+            "mode": "exec",
+            "program": "${workspaceFolder}/bin/filemonitor.exe",
+            "console": "integratedTerminal",
+            "preLaunchTask": "go-build"
+        },
+        {
+            "name": "Debug Headless",
+            "type": "go",
+            "request": "launch",
+            "mode": "exec",
+            "program": "${workspaceFolder}/bin/filemonitor.exe",
+            "args": [
+                "--headless",
+                "-s3-bucket",
+                "my-bucket",
+                "-s3-region",
+                "us-east-1"
+            ],
+            "console": "integratedTerminal",
+            "preLaunchTask": "go-build"
+        },
+        {
+            "name": "Run without Debug",
+            "type": "go",
+            "request": "launch",
+            "mode": "exec",
+            "program": "${workspaceFolder}/bin/filemonitor.exe",
+            "noDebug": true,
+            "console": "externalTerminal",
+            "preLaunchTask": "go-build"
+        },
+        {
+            "name": "Run Tests (Package)",
+            "type": "go",
+            "request": "launch",
+            "mode": "test",
+            "program": "${fileDirname}"
+        }
+    ]
+}

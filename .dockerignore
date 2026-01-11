@@ -1,0 +1,25 @@
+# Binaries
+bin/
+*.exe
+*.test
+*.out
+main
+
+# Vendor
+vendor/
+
+# Local configuration
+.env
+*.local
+
+# Build artifacts
+monitor_target/
+logs/
+
+# IDEs
+.idea/
+.vscode/
+
+# Git
+.git/
+.gitignore
