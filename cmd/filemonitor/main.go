@@ -10,7 +10,10 @@ import (
 
 	"log/slog"
 
+	"time"
+
 	"github.com/hemelo/filenotify/internal/config"
+	"github.com/hemelo/filenotify/internal/executor"
 	"github.com/hemelo/filenotify/internal/notifier"
 	"github.com/hemelo/filenotify/internal/uploader"
 	"github.com/hemelo/filenotify/internal/watcher"
@@ -52,9 +55,22 @@ func main() {
 	fmt.Fprintf(w, "Interval\t%s\n", cfg.Interval)
 	fmt.Fprintf(w, "JSON\t%v\n", cfg.JSONOutput)
 	fmt.Fprintf(w, "Debug\t%v\n", cfg.Debug)
+	fmt.Fprintf(w, "Exec\t%s\n", cfg.ExecCommand)
 	fmt.Fprintf(w, "PID\t%d\n", os.Getpid())
 	w.Flush()
 	fmt.Println("\n(Press CTRL+C to quit)")
+
+	// Initialize Task Runner
+	var runner *executor.CommandRunner
+	if cfg.ExecCommand != "" {
+		runner = executor.NewCommandRunner(cfg.ExecCommand)
+		// Start immediately
+		go func() {
+			if err := runner.Restart(ctx); err != nil {
+				slog.Error("Failed to start initial command", slog.String("error", err.Error()))
+			}
+		}()
+	}
 
 	monitorCfg := watcher.Config{
 		Dir:      cfg.Dir,
@@ -96,25 +112,55 @@ func main() {
 
 	events := monitor.Start(ctx)
 
-	for event := range events {
-		slog.Info("File changed",
-			slog.String("event", string(event.Type)),
-			slog.String("file", event.FilePath),
-			slog.Int64("size", event.Size),
-		)
+	var debounceTimer *time.Timer
+	debounceDuration := 500 * time.Millisecond
 
-		if notify != nil {
-			if err := notify.Send(event); err != nil {
-				// Notifier handles its own error logging for full queues.
+	for {
+		select {
+		case <-ctx.Done():
+			// Exit loop
+			goto Shutdown
+		case event, ok := <-events:
+			if !ok {
+				goto Shutdown
 			}
-		}
 
-		if s3Uploader != nil {
-			if event.Type == watcher.EventCreated || event.Type == watcher.EventModified {
-				s3Uploader.Enqueue(event.FilePath)
+			slog.Info("File changed",
+				slog.String("event", string(event.Type)),
+				slog.String("file", event.FilePath),
+				slog.Int64("size", event.Size),
+			)
+
+			// Webhook Integration
+			if notify != nil {
+				if err := notify.Send(event); err != nil {
+					// Notifier handles its own error logging for full queues.
+				}
+			}
+
+			// S3 Integration
+			if s3Uploader != nil {
+				if event.Type == watcher.EventCreated || event.Type == watcher.EventModified {
+					s3Uploader.Enqueue(event.FilePath)
+				}
+			}
+
+			// Task Runner Integration (Debounced)
+			if runner != nil {
+				if debounceTimer != nil {
+					debounceTimer.Stop()
+				}
+				debounceTimer = time.AfterFunc(debounceDuration, func() {
+					slog.Info("Changes detected, restarting application...")
+					if err := runner.Restart(ctx); err != nil {
+						slog.Error("Failed to restart command", slog.String("error", err.Error()))
+					}
+				})
 			}
 		}
 	}
+
+Shutdown:
 
 	slog.Info("Gracefully shutting down")
 }

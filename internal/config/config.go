@@ -18,6 +18,9 @@ type AppConfig struct {
 	S3Bucket   string
 	S3Region   string
 	S3Endpoint string
+
+	// Task Runner Key
+	ExecCommand string
 }
 
 // Load reads configuration from flags and environment variables.
@@ -32,6 +35,8 @@ func Load() *AppConfig {
 	defaultS3Bucket := ""
 	defaultS3Region := "us-east-1"
 	defaultS3Endpoint := ""
+
+	defaultExecCommand := ""
 
 	// Check Environment Variables (Values become defaults for flags)
 	if envDir := os.Getenv("MONITOR_DIR"); envDir != "" {
@@ -68,6 +73,10 @@ func Load() *AppConfig {
 		defaultS3Endpoint = envEndpoint
 	}
 
+	if envExec := os.Getenv("MONITOR_EXEC"); envExec != "" {
+		defaultExecCommand = envExec
+	}
+
 	dirFlag := flag.String("dir", defaultDir, "Directory to monitor")
 	intervalFlag := flag.Duration("interval", defaultInterval, "Polling interval")
 	jsonFlag := flag.Bool("json", defaultJSON, "Output logs in JSON format")
@@ -78,16 +87,19 @@ func Load() *AppConfig {
 	s3RegionFlag := flag.String("s3-region", defaultS3Region, "AWS Region for S3")
 	s3EndpointFlag := flag.String("s3-endpoint", defaultS3Endpoint, "Custom S3 Endpoint (e.g., for MinIO)")
 
+	execFlag := flag.String("exec", defaultExecCommand, "Command to execute and restart on file change")
+
 	flag.Parse()
 
 	return &AppConfig{
-		Dir:        *dirFlag,
-		Interval:   *intervalFlag,
-		JSONOutput: *jsonFlag,
-		Debug:      *debugFlag,
-		WebhookURL: *webhookFlag,
-		S3Bucket:   *s3BucketFlag,
-		S3Region:   *s3RegionFlag,
-		S3Endpoint: *s3EndpointFlag,
+		Dir:         *dirFlag,
+		Interval:    *intervalFlag,
+		JSONOutput:  *jsonFlag,
+		Debug:       *debugFlag,
+		WebhookURL:  *webhookFlag,
+		S3Bucket:    *s3BucketFlag,
+		S3Region:    *s3RegionFlag,
+		S3Endpoint:  *s3EndpointFlag,
+		ExecCommand: *execFlag,
 	}
 }
