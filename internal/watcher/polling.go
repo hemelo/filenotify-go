@@ -6,17 +6,21 @@ import (
 	"log/slog"
 	"path/filepath"
 	"time"
+
+	"github.com/hemelo/filenotify/internal/filter"
 )
 
 // PollingMonitor implements the Monitor interface using polling.
 type PollingMonitor struct {
-	cfg Config
+	cfg    Config
+	filter *filter.IgnoreList
 }
 
 // NewPollingMonitor creates a new PollingMonitor.
-func NewPollingMonitor(cfg Config) Monitor {
+func NewPollingMonitor(cfg Config, filter *filter.IgnoreList) *PollingMonitor {
 	return &PollingMonitor{
-		cfg: cfg,
+		cfg:    cfg,
+		filter: filter,
 	}
 }
 
@@ -65,6 +69,21 @@ func (p *PollingMonitor) syncState(fileMap FileMap, currentTick int64, events ch
 			return nil // Skip this file/dir but continue walking
 		}
 
+		// Apply Filter
+		if p.filter != nil && p.filter.ShouldIgnore(path) {
+			if d.IsDir() {
+				return fs.SkipDir // Optimize: Don't even walk ignored directories
+			}
+			return nil
+		}
+
+		// Security: Skip Symbolic Links to prevent Path Traversal
+		if d.Type()&fs.ModeSymlink != 0 {
+			// We silently skip symlinks. If users need to monitor a symlinked dir,
+			// they should point the monitor to the actual target path.
+			return nil
+		}
+
 		if d.IsDir() {
 			return nil
 		}
@@ -74,46 +93,7 @@ func (p *PollingMonitor) syncState(fileMap FileMap, currentTick int64, events ch
 			return nil
 		}
 
-		entry, exists := fileMap[path]
-
-		if !exists {
-			// New file found. Do NOT emit yet. Wait for stability.
-			fileMap[path] = FileEntry{
-				ModTime:   info.ModTime(),
-				Size:      info.Size(),
-				LastSeen:  currentTick,
-				PendingOp: EventCreated,
-			}
-		} else {
-			// Existing file - Check for changes
-			isModified := !info.ModTime().Equal(entry.ModTime) || info.Size() != entry.Size
-
-			if isModified {
-				entry.ModTime = info.ModTime()
-				entry.Size = info.Size()
-
-				if entry.PendingOp == "" {
-					entry.PendingOp = EventModified
-				}
-				// If it was already Pending Created, keep it Created.
-			} else {
-				// Stable (No changes since last tick)
-				if entry.PendingOp != "" {
-					// Now it is stable, emit the pending event
-					events <- Event{
-						Type:     entry.PendingOp,
-						FilePath: path,
-						Size:     entry.Size,
-						Time:     info.ModTime(),
-					}
-					entry.PendingOp = "" // Clear pending
-				}
-			}
-
-			entry.LastSeen = currentTick
-			fileMap[path] = entry
-		}
-
+		p.processFile(path, info, fileMap, currentTick, events)
 		return nil
 	})
 
@@ -133,4 +113,46 @@ func (p *PollingMonitor) syncState(fileMap FileMap, currentTick int64, events ch
 			delete(fileMap, path)
 		}
 	}
+}
+
+// processFile handles the logic for a single file during the scan.
+func (p *PollingMonitor) processFile(path string, info fs.FileInfo, fileMap FileMap, currentTick int64, events chan<- Event) {
+	entry, exists := fileMap[path]
+
+	if !exists {
+		// New file found. Do NOT emit yet. Wait for stability.
+		fileMap[path] = FileEntry{
+			ModTime:   info.ModTime(),
+			Size:      info.Size(),
+			LastSeen:  currentTick,
+			PendingOp: EventCreated,
+		}
+		return
+	}
+
+	// Existing file - Check for changes
+	isModified := !info.ModTime().Equal(entry.ModTime) || info.Size() != entry.Size
+
+	if isModified {
+		entry.ModTime = info.ModTime()
+		entry.Size = info.Size()
+
+		if entry.PendingOp == "" {
+			entry.PendingOp = EventModified
+		}
+		// If it was already Pending Created, keep it Created.
+
+	} else if entry.PendingOp != "" { // Stable (No changes since last tick)
+		// Now it is stable, emit the pending event
+		events <- Event{
+			Type:     entry.PendingOp,
+			FilePath: path,
+			Size:     entry.Size,
+			Time:     info.ModTime(),
+		}
+		entry.PendingOp = "" // Clear pending
+	}
+
+	entry.LastSeen = currentTick
+	fileMap[path] = entry
 }

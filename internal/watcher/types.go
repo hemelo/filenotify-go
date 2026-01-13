@@ -1,14 +1,8 @@
 package watcher
 
 import (
-	"context"
 	"time"
 )
-
-// Monitor defines the interface for file monitoring.
-type Monitor interface {
-	Start(ctx context.Context) <-chan Event
-}
 
 // Config holds configuration for the monitor.
 type Config struct {
@@ -23,6 +17,7 @@ const (
 	EventCreated  EventType = "CREATED"
 	EventModified EventType = "MODIFIED"
 	EventRemoved  EventType = "REMOVED"
+	EventError    EventType = "ERROR"
 )
 
 // Event represents a file system event

@@ -14,16 +14,21 @@ import (
 
 // CommandRunner manages the lifecycle of a subprocess.
 type CommandRunner struct {
-	commandStr string
-	cmd        *exec.Cmd
-	mu         sync.Mutex
+	commandStr   string
+	cmd          *exec.Cmd
+	mu           sync.Mutex
+	platformData any // Holds platform-specific handles (e.g. Job Object on Windows)
 }
 
 // NewCommandRunner creates a new CommandRunner.
 func NewCommandRunner(commandStr string) *CommandRunner {
-	return &CommandRunner{
+	r := &CommandRunner{
 		commandStr: commandStr,
 	}
+	if err := r.initPlatform(); err != nil {
+		slog.Error("Failed to initialize platform-specific features", "error", err)
+	}
+	return r
 }
 
 // Restart mechanism: Terminate existing -> Wait -> Start new.
@@ -54,8 +59,10 @@ func (r *CommandRunner) Restart(ctx context.Context) error {
 	// Using shell execution allows for pipes and complex args.
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
+		//nolint:gosec // User-defined command execution
 		cmd = exec.CommandContext(ctx, "cmd", "/C", r.commandStr)
 	} else {
+		//nolint:gosec // User-defined command execution
 		cmd = exec.CommandContext(ctx, "sh", "-c", r.commandStr)
 	}
 
@@ -78,6 +85,12 @@ func (r *CommandRunner) Restart(ctx context.Context) error {
 		return fmt.Errorf("failed to start command: %w", err)
 	}
 
+	// Platform hook (Windows: Assign to Job Object)
+	if err := r.assignToJobObject(cmd); err != nil {
+		slog.Warn("Failed to assign process to job object", slog.String("error", err.Error()))
+		// Don't fail the whole start, just warn
+	}
+
 	r.cmd = cmd
 	return nil
 }
@@ -86,6 +99,6 @@ func (r *CommandRunner) Restart(ctx context.Context) error {
 func streamOutput(src io.Reader, dst io.Writer, prefix string) {
 	scanner := bufio.NewScanner(src)
 	for scanner.Scan() {
-		fmt.Fprintf(dst, "%s%s\n", prefix, scanner.Text())
+		_, _ = fmt.Fprintf(dst, "%s%s\n", prefix, scanner.Text())
 	}
 }

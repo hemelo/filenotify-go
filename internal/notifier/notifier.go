@@ -7,11 +7,29 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
 	"github.com/hemelo/filenotify/internal/watcher"
 )
+
+// RedactURL removes sensitive information (query params, user/pass) from a URL.
+func RedactURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "invalid-url"
+	}
+
+	if u.RawQuery != "" {
+		u.RawQuery = "redacted"
+	}
+
+	if u.User != nil {
+		u.User = url.UserPassword("redacted", "redacted")
+	}
+	return u.String()
+}
 
 // Notifier defines the interface for sending notifications.
 type Notifier interface {
@@ -108,21 +126,25 @@ func (n *WebhookNotifier) sendHTTP(ctx context.Context, event watcher.Event, hos
 
 	if err != nil {
 		slog.Error("Webhook request failed",
-			slog.String("url", n.url),
+			slog.String("url", RedactURL(n.url)),
 			slog.String("error", err.Error()),
 			slog.Duration("latency", latency))
 		return
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		slog.Info("Webhook sent successfully",
-			slog.String("url", n.url),
+			slog.String("url", RedactURL(n.url)),
 			slog.Int("status", resp.StatusCode),
 			slog.Duration("latency", latency))
 	} else {
 		slog.Error("Webhook returned error status",
-			slog.String("url", n.url),
+			slog.String("url", RedactURL(n.url)),
 			slog.Int("status", resp.StatusCode),
 			slog.Duration("latency", latency))
 	}

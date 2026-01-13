@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 )
 
 func main() {
@@ -15,5 +16,11 @@ func main() {
 	})
 
 	fmt.Println("Test Server listening on :8080...")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	server := &http.Server{
+		Addr:         ":8080",
+		ReadTimeout:  5 * time.Second,
+		WriteTimeout: 10 * time.Second,
+		Handler:      nil,
+	}
+	log.Fatal(server.ListenAndServe())
 }
