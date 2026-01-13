@@ -1,0 +1,56 @@
+run:
+  timeout: 5m
+
+linters:
+  disable-all: true
+  enable:
+    - gosec
+    - bodyclose
+    - prealloc
+    - gocritic
+    # Standard quality checks usually good to have together with specific ones
+    - errcheck
+    - gosimple
+    - govet
+    - ineffassign
+    - staticcheck
+    - typecheck
+    - unparam
+    - goconst
+    - unused
+
+linters-settings:
+  unused:
+    # Checks for unused exported identifiers (functions, structs, constants)
+    # Recommended since most code is in internal/ or cmd/
+    check-exported: true
+  goconst:
+    # Minimal length of string constant, 3 by default
+    min-len: 3
+    # Minimal occurrences count to trigger, 3 by default
+    min-occurrences: 3
+  gosec:
+    # To specify which rules to enable/disable, uncomment the following line:
+    # include:
+    #  - G101 # Look for hard coded credentials
+    #  - G201 # SQL query construction using printf
+    #  - G202 # SQL query construction using string concatenation
+    #  - G204 # Audit use of command execution
+    #  - G304 # File path provided as taint input
+  gocritic:
+    enabled-tags:
+      - diagnostic
+      - experimental
+      - opinionated
+      - performance
+      - style
+    disabled-checks:
+      - wrapperFunc
+      - dupImport # https://github.com/go-critic/go-critic/issues/845
+      - ifElseChain
+      - octalLiteral
+
+issues:
+  exclude-use-default: false
+  max-issues-per-linter: 0
+  max-same-issues: 0
